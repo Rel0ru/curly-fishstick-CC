@@ -36,6 +36,8 @@ button:disabled { opacity: 0.55; cursor: default; }
 form.stack { display: grid; gap: 12px; max-width: 420px; }
 label { display: grid; gap: 4px; }
 .bar { position: sticky; top: 0; z-index: 2; background: var(--ground); padding: 10px 0; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
+.tools { gap: 4px 12px; margin: -6px 0; }
+.tools a { padding: 10px 0; }
 .list { list-style: none; margin: 0; padding: 0; }
 .item { padding: 16px 0; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
 .item h2 a { color: inherit; text-decoration: none; }
@@ -45,7 +47,7 @@ label { display: grid; gap: 4px; }
 .hit b, .who { font-size: 0.8rem; font-weight: 600; color: var(--soft); }
 .code { font-family: var(--mono); font-size: 0.82rem; line-height: 1.45; }
 mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
-.piece { padding: 12px 0; scroll-margin-top: 90px; }
+.piece { padding: 12px 0; scroll-margin-top: var(--bar, 110px); }
 .piece .text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
 .piece.user .text { background: var(--you); border-radius: 12px; padding: 10px 14px; }
 .piece.thinking .text, .piece.system .text { color: var(--soft); }
