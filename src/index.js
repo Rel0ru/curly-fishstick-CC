@@ -1,3 +1,4 @@
+import { cleanTitle, hideKeys } from "./clean.js";
 import { ftsQuery } from "./query.js";
 
 const KINDS = ["user", "claude", "thinking", "command", "output", "system"];
@@ -184,9 +185,9 @@ async function ingest(request, env) {
     ).bind(
       id,
       link,
-      str(session.title, 300),
+      cleanTitle(str(session.title, 300)),
       str(session.repo, 200),
-      str(session.branch, 200),
+      session.branch === "HEAD" ? "" : str(session.branch, 200), // "HEAD" means no branch
       str(session.source, 40),
       times[0] ?? now,
       times.at(-1) ?? now,
@@ -194,7 +195,7 @@ async function ingest(request, env) {
     ...pieces.map((p) =>
       env.DB.prepare(
         "INSERT OR IGNORE INTO pieces (id, session_id, agent, at, kind, tool, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-      ).bind(p.id.slice(0, 300), id, str(p.agent, 100), p.at, p.kind, str(p.tool, 200), p.text.slice(0, MAX_TEXT)),
+      ).bind(p.id.slice(0, 300), id, str(p.agent, 100), p.at, p.kind, str(p.tool, 200), hideKeys(p.text.slice(0, MAX_TEXT))),
     ),
   ]);
   return json({ added: results.slice(1).filter((r) => r.meta.changes > 0).length });
