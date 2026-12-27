@@ -1,0 +1,11 @@
+{
+  "name": "code-sessions",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node --test test/*.test.js && python3 -B -m unittest discover -s test -p 'test_*.py'",
+    "deploy": "wrangler d1 migrations apply code-sessions --remote && wrangler deploy"
+  },
+  "devDependencies": { "wrangler": "4.177.0" }
+}

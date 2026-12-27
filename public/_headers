@@ -1,0 +1,11 @@
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Robots-Tag: noindex
+/save-session.py
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: no-cache
+/install.sh
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: no-cache

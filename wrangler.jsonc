@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "code-sessions",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-26",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "code-sessions", "database_id": "803ea7f0-88b2-4db1-b9b3-6e3c9a9836f9" }
+  ],
+  "observability": { "enabled": true, "traces": { "enabled": true } }
+}
