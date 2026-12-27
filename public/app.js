@@ -176,17 +176,44 @@ function sessionItem(s) {
     s.total > 3 && el("span", { className: "small quiet" }, `${s.total} matches in this session`));
 }
 
-function pieceNode(p, target) {
+const heading = (p) => `${p.agent ? "Subagent: " : ""}${NAMES[p.kind]}${p.tool ? ` (${p.tool})` : ""} · ${when(p.at)}`;
+
+function pieceNode(p, target, open) {
   const text = el("div", { className: "text" }, highlighted(p.text, state.q));
-  const node = el("article", { className: `piece ${p.kind}${p.n === target ? " found" : ""}`, id: `p${p.n}` },
-    el("div", { className: "who" }, `${p.agent ? "Subagent: " : ""}${NAMES[p.kind]}${p.tool ? ` (${p.tool})` : ""} · ${when(p.at)}`), text);
-  const long = p.kind !== "user" && p.kind !== "claude" && (p.text.length > 700 || p.text.split("\n").length > 9);
-  if (long && p.n !== target) {
-    text.classList.add("folded");
-    const toggle = el("button", { className: "plain small", onclick: () => { toggle.textContent = text.classList.toggle("folded") ? "Show all" : "Show less"; } }, "Show all");
+  const node = el("article", { className: `piece ${p.kind}${p.n === target ? " found" : ""}`, id: `p${p.n}` }, el("div", { className: "who" }, heading(p)), text);
+  if (p.kind !== "user" && p.kind !== "claude" && (p.text.length > 700 || p.text.split("\n").length > 9)) {
+    const toggle = el("button", { className: "plain small fold", onclick: () => node.fold(!text.classList.contains("folded")) });
+    node.fold = (folded) => {
+      text.classList.toggle("folded", folded);
+      toggle.textContent = folded ? "Show all" : "Show less";
+    };
+    node.fold(!open && p.n !== target);
     node.append(toggle);
   }
   return node;
+}
+
+// The whole session as plain text, including the parts that aren't loaded on the page yet.
+async function sessionText(s, view) {
+  const parts = [[s.title || "Untitled session", about(s), s.link].filter(Boolean).join("\n")];
+  let after = 0, last = "", data;
+  do {
+    data = await call(`session?${new URLSearchParams({ id: s.id, scope: view, after, size: 500 })}`);
+    for (const p of data.pieces) {
+      const message = p.id.replace(/:\d+$/, ""); // very long text is saved in chunks: join them again
+      if (message === last) parts[parts.length - 1] += p.text;
+      else parts.push(`${heading(p)}\n${p.text}`);
+      last = message;
+      after = p.n;
+    }
+  } while (data.pieces.length && after < data.last);
+  return `${parts.join("\n\n")}\n`;
+}
+
+// Safari only allows copying during the tap itself, so it gets a promise for text that is still loading.
+function copyLater(text) {
+  if (!window.ClipboardItem) return text.then((t) => navigator.clipboard.writeText(t));
+  return navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]);
 }
 
 async function sessionView(id, target) {
@@ -204,11 +231,37 @@ async function sessionView(id, target) {
   let [low, high] = [data.pieces[0]?.n ?? 0, data.pieces.at(-1)?.n ?? 0];
   const earlier = el("button", { onclick: () => page("before") }, "Show earlier");
   const later = el("button", { onclick: () => page("after") }, "Show later");
-  const ends = () => { earlier.hidden = low <= data.first; later.hidden = high >= data.last; };
+  let open = false;
+  const expand = el("button", { className: "plain", onclick: () => {
+    // Keep what is being read in place while everything above it changes height.
+    const reading = [...box.children].find((node) => node.getBoundingClientRect().bottom > bar.offsetHeight);
+    const top = reading?.getBoundingClientRect().top;
+    open = !open;
+    for (const node of box.children) node.fold?.(!open);
+    expand.textContent = open ? "Collapse all" : "Expand all";
+    if (reading && window.scrollY) window.scrollBy({ top: reading.getBoundingClientRect().top - top, behavior: "instant" });
+  } }, "Expand all");
+  const copy = el("button", { className: "plain", onclick: async () => {
+    copy.disabled = true;
+    copy.textContent = "Copying…";
+    try {
+      await copyLater(sessionText(s, view));
+      copy.textContent = "Copied";
+    } catch {
+      copy.textContent = "Couldn't copy";
+    }
+    copy.disabled = false;
+    setTimeout(() => { copy.textContent = "Copy all"; }, 2500);
+  } }, "Copy all");
+  const ends = () => {
+    earlier.hidden = low <= data.first;
+    later.hidden = high >= data.last;
+    expand.hidden = !box.querySelector(".fold");
+  };
   async function page(way) {
     const got = (await call(`session?${new URLSearchParams({ id, scope: view, [way]: way === "before" ? low : high })}`)).pieces;
     if (!got.length) return;
-    const nodes = got.map((p) => pieceNode(p));
+    const nodes = got.map((p) => pieceNode(p, 0, open));
     if (way === "before") {
       const height = document.documentElement.scrollHeight;
       box.prepend(...nodes);
@@ -222,18 +275,19 @@ async function sessionView(id, target) {
   }
   box.append(...data.pieces.map((p) => pieceNode(p, target)));
   ends();
+  const bar = el("div", { className: "bar" },
+    el("div", { className: "row spread tools" }, el("a", { href: "#/", "aria-label": "Back to search" }, "Back"), expand, copy, openLink(s)),
+    el("h2", {}, s.title || "Untitled session"),
+    el("div", { className: "small quiet" }, about(s)));
   show(
-    el("div", { className: "bar" },
-      el("div", { className: "row spread" }, el("a", { href: "#/" }, "Back to search"), openLink(s)),
-      el("h2", {}, s.title || "Untitled session"),
-      el("div", { className: "small quiet" }, about(s))),
-    earlier, box, later,
+    bar, earlier, box, later,
     el("p", {}, el("button", { className: "danger", onclick: async () => {
       if (!confirm("Delete this saved copy for good? The session in Claude isn't affected.")) return;
       await call("remove", { id });
       location.hash = "#/";
     } }, "Delete this saved copy")),
   );
+  box.style.setProperty("--bar", `${bar.offsetHeight}px`);
   if (target) document.getElementById(`p${target}`)?.scrollIntoView({ block: "start", behavior: "instant" });
   else window.scrollTo(0, 0);
 }

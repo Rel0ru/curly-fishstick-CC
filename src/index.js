@@ -260,8 +260,8 @@ async function openSession(url, env) {
   const session = await env.DB.prepare(`SELECT ${SESSION_COLUMNS} FROM sessions s WHERE s.id = ?1`).bind(id).first();
   if (!session) return fail(404, "That session isn't saved here.");
   const number = (name) => Number.parseInt(url.searchParams.get(name) ?? "", 10);
-  const size = 60;
-  const columns = "n, agent, at, kind, tool, text";
+  const size = Math.min(Math.max(number("size") || 60, 1), 500);
+  const columns = "n, id, agent, at, kind, tool, text";
   const kinds = url.searchParams.get("scope") === "all" ? "" : "AND kind <> 'system'";
   const older = (n, count) =>
     env.DB.prepare(`SELECT ${columns} FROM pieces WHERE session_id = ?1 AND n < ?2 ${kinds} ORDER BY n DESC LIMIT ?3`).bind(id, n, count);
