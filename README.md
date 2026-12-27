@@ -14,7 +14,8 @@ Your messages, Claude's replies, thinking summaries, commands, command output (i
 keeps in a separate file), subagents, and hidden system text. Pictures are not saved.
 
 Before anything leaves the session, the hook replaces the value of every environment variable whose name looks like a
-secret, and anything shaped like a common key. A secret in neither group would still be saved.
+secret, and anything shaped like a common key. Before storing it, the Worker also replaces login cookies and values
+written as `SOME_TOKEN=…`. A secret in none of these groups would still be saved.
 
 ## Setting it up
 
