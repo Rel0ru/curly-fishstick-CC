@@ -232,7 +232,7 @@ async function sessionView(id, target) {
   }
   const { session: s } = data;
   const box = el("div");
-  let [low, high] = [data.pieces[0]?.n ?? 0, data.pieces.at(-1)?.n ?? 0];
+  let low, high;
   const earlier = el("button", { onclick: () => page("before") }, "Show earlier");
   const later = el("button", { onclick: () => page("after") }, "Show later");
   let open = false;
@@ -277,12 +277,30 @@ async function sessionView(id, target) {
     }
     ends();
   }
-  box.append(...data.pieces.map((p) => pieceNode(p, target)));
-  ends();
+  function fill(got) {
+    data = got;
+    box.replaceChildren(...got.pieces.map((p) => pieceNode(p, target, open)));
+    [low, high] = [got.pieces[0]?.n ?? 0, got.pieces.at(-1)?.n ?? 0];
+    ends();
+  }
+  // Loads one page from the other end in place of what's shown, so even a huge session stays light.
+  const jump = el("button", { className: "plain", onclick: async () => {
+    const latest = jump.textContent === "Latest";
+    jump.disabled = true;
+    try {
+      fill(await call(`session?${new URLSearchParams({ id, scope: view, ...(latest && { before: Number.MAX_SAFE_INTEGER }) })}`));
+      if (latest) box.lastElementChild?.scrollIntoView({ block: "start", behavior: "instant" });
+      else window.scrollTo({ top: 0, behavior: "instant" });
+      jump.textContent = latest ? "First" : "Latest";
+    } finally {
+      jump.disabled = false;
+    }
+  } }, "Latest");
+  fill(data);
   const bar = el("div", { className: "bar" },
-    el("div", { className: "row spread tools" }, el("a", { href: "#/", "aria-label": "Back to search" }, "Back"), expand, copy, openLink(s)),
+    el("div", { className: "row spread tools" }, el("a", { href: "#/", "aria-label": "Back to search" }, "Back"), expand, copy, jump),
     el("h2", {}, nameOf(s)),
-    el("div", { className: "small quiet" }, about(s)));
+    el("div", { className: "small quiet" }, about(s), s.link && " · ", openLink(s)));
   show(
     bar, earlier, box, later,
     el("p", {}, el("button", { className: "danger", onclick: async () => {
