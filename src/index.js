@@ -1,4 +1,4 @@
-import { cleanTitle, hideKeys, taskName } from "./clean.js";
+import { cleanTitle, hideKeys, startedByTask, taskName } from "./clean.js";
 import { ftsQuery } from "./query.js";
 
 const KINDS = ["user", "claude", "thinking", "command", "output", "system"];
@@ -198,7 +198,7 @@ async function ingest(request, env) {
       ).bind(p.id.slice(0, 300), id, str(p.agent, 100), p.at, p.kind, str(p.tool, 200), hideKeys(p.text.slice(0, MAX_TEXT))),
     ),
   ]);
-  const fired = pieces.find((p) => p.kind === "system" && p.tool === "routine_fire");
+  const fired = pieces.find(startedByTask);
   if (fired)
     // Only when the task started this session. A task can also wake a session someone was already using.
     await env.DB.prepare(
