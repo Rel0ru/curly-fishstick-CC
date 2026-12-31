@@ -18,7 +18,13 @@ export function hideKeys(text) {
   return text;
 }
 
-// Claude Code's record of a scheduled run names the task: Fired by routine "Nightly check" (trigger_id: …).
+// Claude Code records what started a scheduled run in its own "routine_fire" piece, or at the end of the first message.
+export const startedByTask = (p) =>
+  p.kind === "system"
+    ? p.tool === "routine_fire"
+    : p.kind === "user" && /<system-reminder>\s*This task fired at [^\n]+ Fired by [^\n]+ \(trigger_id: trig_/.test(p.text);
+
+// The record names the task: Fired by routine "Nightly check" (trigger_id: …).
 export const taskName = (text) => text.match(/Fired by [^"\n]*"(.+)" \(/)?.[1].slice(0, 200) ?? "Scheduled task";
 
 // A session opened with a slash command starts with tags; "/login" is the readable part.

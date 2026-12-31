@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanTitle, hideKeys, taskName } from "../src/clean.js";
+import { cleanTitle, hideKeys, startedByTask, taskName } from "../src/clean.js";
 
 const secret = "Ab3-Cd4_Ef5Gh6Ij7Kl8Mn9Op0Qr1St2Uv3Wx4Yz5Ab6Cd7";
 
@@ -41,4 +41,13 @@ test("slash-command sessions get a readable title", () => {
 test("a scheduled run is named after its task", () => {
   assert.equal(taskName('This task fired at Dec 30, 2026 4:55pm UTC. Fired by routine "System "health" check" (trigger_id: trig_01).'), 'System "health" check');
   assert.equal(taskName("Something else"), "Scheduled task");
+});
+test("scheduled runs are recognized whether they ran on time or by hand", () => {
+  const record = 'This task fired at Thu 2026-12-31 02:19:54 UTC. Treat this as the current date and time. Fired by routine "System health check" (trigger_id: trig_01).';
+  const byHand = `Check the site.\n<system-reminder>${record}</system-reminder>\n<system-reminder>\nThis task was run by hand.\n</system-reminder>`;
+  assert.ok(startedByTask({ kind: "user", tool: "", text: byHand }));
+  assert.equal(taskName(byHand), "System health check");
+  assert.ok(startedByTask({ kind: "system", tool: "routine_fire", text: record }));
+  assert.ok(!startedByTask({ kind: "user", tool: "", text: `What does "${record}" mean?` }));
+  assert.ok(!startedByTask({ kind: "output", tool: "Bash", text: byHand }));
 });
