@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanTitle, hideKeys } from "../src/clean.js";
+import { cleanTitle, hideKeys, taskName } from "../src/clean.js";
 
 const secret = "Ab3-Cd4_Ef5Gh6Ij7Kl8Mn9Op0Qr1St2Uv3Wx4Yz5Ab6Cd7";
 
@@ -37,4 +37,8 @@ test("slash-command sessions get a readable title", () => {
   assert.equal(cleanTitle("<command-name>/plan</command-name> <command-message>plan</command-message> <command-args>fix the gau"), "/plan fix the gau");
   assert.equal(cleanTitle("<local-command-stdout>ok"), "");
   assert.equal(cleanTitle("Fix the gauge"), "Fix the gauge");
+});
+test("a scheduled run is named after its task", () => {
+  assert.equal(taskName('This task fired at Dec 30, 2026 4:55pm UTC. Fired by routine "System "health" check" (trigger_id: trig_01).'), 'System "health" check');
+  assert.equal(taskName("Something else"), "Scheduled task");
 });
