@@ -1,4 +1,4 @@
-import { cleanTitle, hideKeys } from "./clean.js";
+import { cleanTitle, hideKeys, taskName } from "./clean.js";
 import { ftsQuery } from "./query.js";
 
 const KINDS = ["user", "claude", "thinking", "command", "output", "system"];
@@ -198,10 +198,17 @@ async function ingest(request, env) {
       ).bind(p.id.slice(0, 300), id, str(p.agent, 100), p.at, p.kind, str(p.tool, 200), hideKeys(p.text.slice(0, MAX_TEXT))),
     ),
   ]);
+  const fired = pieces.find((p) => p.kind === "system" && p.tool === "routine_fire");
+  if (fired)
+    // Only when the task started this session. A task can also wake a session someone was already using.
+    await env.DB.prepare(
+      `UPDATE sessions SET task = ?2 WHERE id = ?1 AND NOT EXISTS (
+         SELECT 1 FROM pieces WHERE session_id = ?1 AND kind = 'claude' AND n < (SELECT n FROM pieces WHERE id = ?3))`,
+    ).bind(id, taskName(fired.text), fired.id.slice(0, 300)).run();
   return json({ added: results.slice(1).filter((r) => r.meta.changes > 0).length });
 }
 
-const SESSION_COLUMNS = "s.id, s.link, s.title, s.repo, s.branch, s.source, s.first_at, s.last_at";
+const SESSION_COLUMNS = "s.id, s.link, s.title, s.repo, s.branch, s.source, s.task, s.first_at, s.last_at";
 
 async function search(url, env) {
   const text = (url.searchParams.get("q") ?? "").trim().slice(0, 300);
@@ -209,33 +216,37 @@ async function search(url, env) {
   const kinds = SCOPES[url.searchParams.get("scope")] ?? SCOPES.work;
   const offset = Math.min(Math.max(Number.parseInt(url.searchParams.get("offset") ?? "0", 10) || 0, 0), 5000);
   const size = 20;
+  // Scheduled runs are left out unless asked for, but always counted so the page can offer them.
+  const shown = url.searchParams.get("scheduled") === "true" ? "" : "AND s.task = ''";
 
   if (!text) {
-    const { results } = await env.DB.prepare(
-      `SELECT ${SESSION_COLUMNS} FROM sessions s WHERE (?1 = '' OR s.repo = ?1) ORDER BY s.last_at DESC LIMIT ?2 OFFSET ?3`,
-    )
-      .bind(repo, size + 1, offset)
-      .all();
-    return json({ sessions: results.slice(0, size).map((s) => ({ ...s, hits: [] })), more: results.length > size });
+    const [{ results }, count] = await env.DB.batch([
+      env.DB.prepare(
+        `SELECT ${SESSION_COLUMNS} FROM sessions s WHERE (?1 = '' OR s.repo = ?1) ${shown} ORDER BY s.last_at DESC LIMIT ?2 OFFSET ?3`,
+      ).bind(repo, size + 1, offset),
+      env.DB.prepare("SELECT COUNT(*) AS scheduled FROM sessions s WHERE (?1 = '' OR s.repo = ?1) AND s.task <> ''").bind(repo),
+    ]);
+    return json({ sessions: results.slice(0, size).map((s) => ({ ...s, hits: [] })), more: results.length > size, ...count.results[0] });
   }
 
   const match = ftsQuery(text);
   const list = kinds.map((k) => `'${k}'`).join(",");
-  const { results } = await env.DB.prepare(
-    `WITH found AS MATERIALIZED (
+  const found = `WITH found AS MATERIALIZED (
        SELECT p.n, p.session_id, p.at FROM pieces_fts f CROSS JOIN pieces p ON p.n = f.rowid
        WHERE f.pieces_fts MATCH ?1 AND p.kind IN (${list})
      ), grouped AS (
        SELECT session_id, COUNT(*) AS total, MAX(at) AS latest FROM found GROUP BY session_id
-     )
-     SELECT ${SESSION_COLUMNS}, COALESCE(g.total, 0) AS total,
+     )`;
+  const matching = `FROM sessions s LEFT JOIN grouped g ON g.session_id = s.id
+     WHERE (?2 = '' OR s.repo = ?2) AND (g.total > 0 OR instr(lower(s.title || ' ' || s.task), lower(?3)) > 0)`;
+  const [{ results }, count] = await env.DB.batch([
+    env.DB.prepare(
+      `${found} SELECT ${SESSION_COLUMNS}, COALESCE(g.total, 0) AS total,
        (SELECT json_group_array(n) FROM (SELECT n FROM found WHERE session_id = s.id ORDER BY n DESC LIMIT 3)) AS top
-     FROM sessions s LEFT JOIN grouped g ON g.session_id = s.id
-     WHERE (?2 = '' OR s.repo = ?2) AND (g.total > 0 OR instr(lower(s.title), lower(?3)) > 0)
-     ORDER BY COALESCE(g.latest, s.last_at) DESC LIMIT ?4 OFFSET ?5`,
-  )
-    .bind(match || '"\u0001"', repo, text, size + 1, offset)
-    .all();
+       ${matching} ${shown} ORDER BY COALESCE(g.latest, s.last_at) DESC LIMIT ?4 OFFSET ?5`,
+    ).bind(match || '"\u0001"', repo, text, size + 1, offset),
+    env.DB.prepare(`${found} SELECT COUNT(*) AS scheduled ${matching} AND s.task <> ''`).bind(match || '"\u0001"', repo, text),
+  ]);
   const sessions = results.slice(0, size).map(({ top, ...s }) => ({ ...s, top: JSON.parse(top) }));
   const wanted = sessions.flatMap((s) => s.top);
   const snippets = new Map();
@@ -252,6 +263,7 @@ async function search(url, env) {
   return json({
     sessions: sessions.map(({ top, ...s }) => ({ ...s, hits: top.map((n) => snippets.get(n)).filter(Boolean) })),
     more: results.length > size,
+    ...count.results[0],
   });
 }
 

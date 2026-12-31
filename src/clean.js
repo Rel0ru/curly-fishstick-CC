@@ -18,6 +18,9 @@ export function hideKeys(text) {
   return text;
 }
 
+// Claude Code's record of a scheduled run names the task: Fired by routine "Nightly check" (trigger_id: …).
+export const taskName = (text) => text.match(/Fired by [^"\n]*"(.+)" \(/)?.[1].slice(0, 200) ?? "Scheduled task";
+
 // A session opened with a slash command starts with tags; "/login" is the readable part.
 export function cleanTitle(title) {
   const command = title.match(/<command-name>([^<]*)/);

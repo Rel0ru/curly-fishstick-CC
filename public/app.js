@@ -113,12 +113,13 @@ function setupView() {
   });
 }
 
-const state = { q: "", scope: "work", repo: "" };
+const state = { q: "", scope: "work", repo: "", scheduled: false };
 let searchRun = 0;
 
 function searchView() {
   const list = el("ul", { className: "list" });
   const status = el("p", { className: "quiet small", role: "status" });
+  const scheduled = el("button", { className: "plain small", hidden: true, onclick: () => { state.scheduled = !state.scheduled; load(); } });
   const more = el("button", { hidden: true, onclick: () => load(list.children.length) }, "Show more");
   const input = el("input", { type: "search", name: "q", value: state.q, placeholder: "Search your sessions", "aria-label": "Search your sessions", autocapitalize: "off", autocomplete: "off", spellcheck: false, enterKeyHint: "search" });
   const scope = el("select", { "aria-label": "What to search" }, el("option", { value: "work" }, "Chat + commands"), el("option", { value: "talk" }, "Chat only"), el("option", { value: "all" }, "+ hidden text"));
@@ -134,7 +135,9 @@ function searchView() {
       if (!offset) list.replaceChildren();
       list.append(...data.sessions.map(sessionItem));
       more.hidden = !data.more;
-      status.textContent = list.children.length ? (state.q ? "" : "Newest first") : state.q ? `Nothing found for “${state.q}”.${words(state.q).length > 1 ? " All the words have to be in the same message, so try fewer." : ""}` : "No sessions saved yet. New ones appear after Claude's first reply.";
+      scheduled.hidden = !data.scheduled;
+      scheduled.textContent = `${state.scheduled ? "Hide" : "Show"} scheduled sessions (${data.scheduled})`;
+      status.textContent = list.children.length ? (state.q ? "" : "Newest first") : state.q ? `Nothing found for “${state.q}”.${words(state.q).length > 1 ? " All the words have to be in the same message, so try fewer." : ""}` : data.scheduled ? "Only scheduled sessions here." : "No sessions saved yet. New ones appear after Claude's first reply.";
     } catch (error) {
       if (run === searchRun) status.textContent = error.message;
     }
@@ -142,7 +145,7 @@ function searchView() {
   let timer;
   const changed = () => {
     Object.assign(state, { q: input.value.trim(), scope: scope.value, repo: repo.value });
-    sessionStorage.setItem("search", JSON.stringify(state));
+    sessionStorage.setItem("search", JSON.stringify({ ...state, scheduled: false })); // hidden again after a reload
     load();
   };
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(changed, 300); });
@@ -155,7 +158,7 @@ function searchView() {
         el("button", { className: "plain small", onclick: async () => { if (confirm("Make a new saving key? The old one stops working right away.")) keyPanel((await call("new-key", {})).key, route); } }, "New key"),
         el("button", { className: "plain small", onclick: async () => { await call("logout", {}); loginView(); } }, "Sign out"))),
     el("form", { className: "bar", role: "search", onsubmit: (event) => { event.preventDefault(); clearTimeout(timer); changed(); input.blur(); } }, input, el("div", { className: "row" }, scope, repo)),
-    status, list, more,
+    el("div", { className: "row spread" }, status, scheduled), list, more,
   );
   call("repos").then(({ repos }) => {
     repo.append(...repos.map((r) => el("option", { value: r }, r)));
@@ -166,11 +169,12 @@ function searchView() {
 
 const sessionUrl = (id, n) => `#/session/${encodeURIComponent(id)}${n ? `/${n}` : ""}`;
 const openLink = (s) => s.link && el("a", { href: s.link, target: "_blank", rel: "noopener" }, "Open in Claude");
-const about = (s) => [s.repo, s.branch, s.source === "vm" ? "VM" : "", when(s.last_at)].filter(Boolean).join(" · ");
+const nameOf = (s) => s.task || s.title || "Untitled session";
+const about = (s) => [s.task && "Scheduled", s.repo, s.branch, s.source === "vm" ? "VM" : "", when(s.last_at)].filter(Boolean).join(" · ");
 
 function sessionItem(s) {
   return el("li", { className: "item" },
-    el("h2", {}, el("a", { href: sessionUrl(s.id, s.hits[0]?.n) }, s.title || "Untitled session")),
+    el("h2", {}, el("a", { href: sessionUrl(s.id, s.hits[0]?.n) }, nameOf(s))),
     el("div", { className: "row spread small quiet" }, el("span", {}, about(s)), openLink(s)),
     s.hits.map((h) => el("a", { className: "hit", href: sessionUrl(s.id, h.n) }, el("b", {}, NAMES[h.kind] + (h.tool ? ` (${h.tool})` : "")), el("div", { className: h.kind === "command" || h.kind === "output" ? "code" : "" }, marked(h.text)))),
     s.total > 3 && el("span", { className: "small quiet" }, `${s.total} matches in this session`));
@@ -195,7 +199,7 @@ function pieceNode(p, target, open) {
 
 // The whole session as plain text, including the parts that aren't loaded on the page yet.
 async function sessionText(s, view) {
-  const parts = [[s.title || "Untitled session", about(s), s.link].filter(Boolean).join("\n")];
+  const parts = [[nameOf(s), about(s), s.link].filter(Boolean).join("\n")];
   let after = 0, last = "", data;
   do {
     data = await call(`session?${new URLSearchParams({ id: s.id, scope: view, after, size: 500 })}`);
@@ -277,7 +281,7 @@ async function sessionView(id, target) {
   ends();
   const bar = el("div", { className: "bar" },
     el("div", { className: "row spread tools" }, el("a", { href: "#/", "aria-label": "Back to search" }, "Back"), expand, copy, openLink(s)),
-    el("h2", {}, s.title || "Untitled session"),
+    el("h2", {}, nameOf(s)),
     el("div", { className: "small quiet" }, about(s)));
   show(
     bar, earlier, box, later,
